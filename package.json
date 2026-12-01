@@ -1,0 +1,108 @@
+{
+  "name": "fireki-studio",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "description": "Fireki Studio —— FiveM 原生聊天记录引擎、自动备份与角色扮演截图工坊（基于 GTAW Log Studio 二次开发）",
+  "author": "Altay（原作者） / ayorishy（Fork 维护）",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aayorishy/LS-RP-Log-Studio.git"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"npm run dev:vite\" \"npm run dev:electron\"",
+    "dev:vite": "vite --host 127.0.0.1",
+    "dev:electron": "wait-on tcp:127.0.0.1:5173 && cross-env NODE_ENV=development electron .",
+    "start": "electron .",
+    "build": "tsc -b && vite build",
+    "dist": "npm run build && electron-builder",
+    "dist:portable": "npm run build && electron-builder --win portable",
+    "preview": "vite preview"
+  },
+  "build": {
+    "appId": "cn.fireki.studio",
+    "productName": "Fireki Studio",
+    "copyright": "ayorishy#6666",
+    "electronLanguages": [
+      "zh-CN",
+      "en-US"
+    ],
+    "afterPack": "build/afterPack.cjs",
+    "asarUnpack": [
+      "node_modules/7zip-bin/**",
+      "node_modules/7zip-min/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/**/*"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Fireki Studio",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Fireki Studio Setup.${ext}"
+    },
+    "portable": {
+      "unpackDirName": "fireki-studio-1.0.0"
+    },
+    "artifactName": "Fireki Studio.${ext}"
+  },
+  "dependencies": {
+    "7zip-min": "^3.0.3",
+    "canvas-confetti": "^1.9.4",
+    "clsx": "^2.1.1",
+    "dexie": "^4.4.5",
+    "dexie-react-hooks": "^4.4.0",
+    "html-to-image": "^1.11.13",
+    "jszip": "^3.10.1",
+    "lucide-react": "^1.39.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "tailwind-merge": "^3.6.0",
+    "ws": "^8.21.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/canvas-confetti": "^1.9.0",
+    "@types/jszip": "^3.4.0",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^6.0.1",
+    "chokidar": "^5.0.0",
+    "concurrently": "^10.0.0",
+    "cross-env": "^10.1.0",
+    "electron": "^44.0.0",
+    "electron-builder": "^26.0.12",
+    "oxlint": "^1.0.0",
+    "tailwindcss": "^4.3.3",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.0",
+    "wait-on": "^9.5.1"
+  },
+  "appId": "cn.fireki.studio"
+}
