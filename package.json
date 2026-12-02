@@ -1,6 +1,6 @@
 {
   "name": "fireki-studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "main": "electron/main.cjs",
   "description": "Fireki Studio —— FiveM 原生聊天记录引擎、自动备份与角色扮演截图工坊（基于 GTAW Log Studio 二次开发）",
@@ -24,9 +24,9 @@
     "appId": "cn.fireki.studio",
     "productName": "Fireki Studio",
     "copyright": "ayorishy#6666",
+    "compression": "maximum",
     "electronLanguages": [
-      "zh-CN",
-      "en-US"
+      "zh-CN"
     ],
     "afterPack": "build/afterPack.cjs",
     "asarUnpack": [
@@ -67,14 +67,12 @@
       "artifactName": "Fireki Studio Setup.${ext}"
     },
     "portable": {
-      "unpackDirName": "fireki-studio-1.0.0"
+      "unpackDirName": "fireki-studio-1.1.0"
     },
     "artifactName": "Fireki Studio.${ext}"
   },
   "dependencies": {
     "7zip-min": "^3.0.3",
-    "canvas-confetti": "^1.9.4",
-    "clsx": "^2.1.1",
     "dexie": "^4.4.5",
     "dexie-react-hooks": "^4.4.0",
     "html-to-image": "^1.11.13",
@@ -82,12 +80,10 @@
     "lucide-react": "^1.39.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "tailwind-merge": "^3.6.0",
     "ws": "^8.21.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@types/canvas-confetti": "^1.9.0",
     "@types/jszip": "^3.4.0",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.2",

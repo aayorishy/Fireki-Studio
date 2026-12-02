@@ -64,6 +64,26 @@ try {
   console.error('Set userData error:', e);
 }
 
+const crashLogFile = path.join(app.getPath('userData'), 'logs', 'crash.log');
+function writeCrashLog(kind, error) {
+  try {
+    fs.mkdirSync(path.dirname(crashLogFile), { recursive: true });
+    if (fs.existsSync(crashLogFile) && fs.statSync(crashLogFile).size > 512 * 1024) {
+      fs.writeFileSync(crashLogFile, '', 'utf8');
+    }
+    const message = '[' + new Date().toISOString() + '] [' + kind + '] ' + (error && error.stack ? error.stack : String(error)) + '\n';
+    fs.appendFileSync(crashLogFile, message, 'utf8');
+  } catch (e) {}
+}
+process.on('uncaughtException', (error) => {
+  writeCrashLog('uncaughtException', error);
+  console.error('Uncaught exception:', error);
+});
+process.on('unhandledRejection', (reason) => {
+  writeCrashLog('unhandledRejection', reason);
+  console.error('Unhandled rejection:', reason);
+});
+
 const { FiveMChatCapture, DEFAULT_SESSIONS_DIR } = require('./fivemCapture.cjs');
 
 const LOCAL_APP_DATA =
@@ -987,6 +1007,92 @@ function modFolderName(title) {
   return base;
 }
 
+function modsBackupRoot(cfg) {
+  return path.join(cfg.stagingRoot || path.join(app.getPath('userData'), 'ModWorkspace'), 'backups');
+}
+
+function safeModId(id) {
+  return String(id || 'unknown').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 80) || 'unknown';
+}
+
+function createModBackup(id) {
+  const cfg = modsConfig();
+  const manifest = readJsonFile(MODS_MANIFEST_FILE, []);
+  const list = Array.isArray(manifest) ? manifest : [];
+  const record = list.find((item) => String(item.id) === String(id));
+  if (!record) return { success: false, error: '模组记录不存在' };
+  const files = (Array.isArray(record.installedFiles) ? record.installedFiles : []).filter((file) => file && fs.existsSync(file));
+  if (files.length === 0) return { success: false, error: '没有可备份的已安装文件' };
+
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dir = path.join(modsBackupRoot(cfg), safeModId(id), stamp);
+  const filesDir = path.join(dir, 'files');
+  fs.mkdirSync(filesDir, { recursive: true });
+  const items = [];
+  files.forEach((file, index) => {
+    try {
+      const name = String(index).padStart(2, '0') + '-' + path.basename(file);
+      const dest = path.join(filesDir, name);
+      fs.copyFileSync(file, dest);
+      items.push({ original: file, backup: dest, disabled: file.toLowerCase().endsWith('.disabled') });
+    } catch (e) {}
+  });
+  if (items.length === 0) return { success: false, error: '备份文件复制失败' };
+  const meta = { id: String(record.id), title: record.title || '', version: record.version || '', createdAt: Date.now(), files: items };
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2), 'utf8');
+  return { success: true, backupPath: dir, count: items.length, createdAt: meta.createdAt };
+}
+
+function listModBackups(id) {
+  const cfg = modsConfig();
+  const root = path.join(modsBackupRoot(cfg), safeModId(id));
+  if (!fs.existsSync(root)) return [];
+  return fs.readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => {
+      const dir = path.join(root, entry.name);
+      let meta = {};
+      try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (e) {}
+      return { path: dir, name: entry.name, createdAt: meta.createdAt || 0, count: Array.isArray(meta.files) ? meta.files.length : 0 };
+    })
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function restoreModBackup(id) {
+  const backups = listModBackups(id);
+  if (backups.length === 0) return { success: false, error: '没有可用备份' };
+  const dir = backups[0].path;
+  let meta;
+  try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch (e) {
+    return { success: false, error: '备份信息损坏' };
+  }
+  const restored = [];
+  for (const item of (Array.isArray(meta.files) ? meta.files : [])) {
+    try {
+      if (!fs.existsSync(item.backup)) continue;
+      fs.mkdirSync(path.dirname(item.original), { recursive: true });
+      fs.copyFileSync(item.backup, item.original);
+      restored.push(item.original);
+    } catch (e) {}
+  }
+  if (restored.length === 0) return { success: false, error: '备份文件已丢失' };
+
+  const manifest = readJsonFile(MODS_MANIFEST_FILE, []);
+  const list = Array.isArray(manifest) ? manifest : [];
+  let record = list.find((entry) => String(entry.id) === String(id));
+  if (!record) {
+    record = { id: String(id), title: meta.title || '模组', version: meta.version || '', installed: true, downloadedAt: Date.now() };
+    list.unshift(record);
+  }
+  record.installedFiles = restored;
+  record.installed = true;
+  record.enabled = true;
+  record.restoredAt = Date.now();
+  record.backupPath = dir;
+  writeJsonFile(MODS_MANIFEST_FILE, list);
+  return { success: true, restored, backupPath: dir };
+}
+
 function resolve7zaPath() {
   const candidates = [];
   const unpacked = path.join(process.resourcesPath || '', 'app.asar.unpacked', 'node_modules', '7zip-bin', 'win', process.arch === 'ia32' ? 'ia32' : 'x64', '7za.exe');
@@ -998,37 +1104,61 @@ function resolve7zaPath() {
   return '';
 }
 
+let activeDownloadRequest = null;
+
 function downloadToFile(url, dest, token, onProgress) {
+  try {
+    if (fs.existsSync(dest) && fs.statSync(dest).size > 0) return Promise.resolve(dest);
+  } catch (e) {}
+
   return new Promise((resolve, reject) => {
     let parsed;
     try { parsed = new URL(url); } catch (e) { return reject(new Error('下载地址无效')); }
     const client = parsed.protocol === 'http:' ? require('http') : https;
-    const req = client.get(parsed, {
-      headers: {
-        'User-Agent': 'Fireki-Log-Studio',
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      },
-    }, (res) => {
+    const part = dest + '.part';
+    let offset = 0;
+    try { if (fs.existsSync(part)) offset = fs.statSync(part).size; } catch (e) {}
+    const headers = {
+      'User-Agent': 'Fireki-Log-Studio',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    };
+    if (offset > 0) headers.Range = 'bytes=' + offset + '-';
+
+    const req = client.get(parsed, { headers }, (res) => {
+      activeDownloadRequest = null;
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         return downloadToFile(new URL(res.headers.location, url).toString(), dest, token, onProgress).then(resolve, reject);
       }
-      if (res.statusCode !== 200) {
+      if (res.statusCode === 416) {
+        res.resume();
+        try { if (fs.existsSync(part) && fs.statSync(part).size > 0) fs.renameSync(part, dest); } catch (e) {}
+        return fs.existsSync(dest) ? resolve(dest) : reject(new Error('下载失败 HTTP 416'));
+      }
+      if (res.statusCode !== 200 && res.statusCode !== 206) {
         res.resume();
         return reject(new Error('下载失败 HTTP ' + res.statusCode));
       }
-      const total = Number(res.headers['content-length'] || 0);
-      let received = 0;
-      const out = fs.createWriteStream(dest);
+      const append = res.statusCode === 206 && offset > 0;
+      if (!append) offset = 0;
+      const total = offset + Number(res.headers['content-length'] || 0);
+      let received = offset;
+      const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
       res.on('data', (chunk) => {
         received += chunk.length;
-        if (onProgress && total > 0) onProgress(Math.round((received / total) * 100), received, total);
+        if (onProgress && total > 0) onProgress(Math.min(99, Math.round((received / total) * 100)), received, total);
       });
       res.pipe(out);
-      out.on('finish', () => out.close(() => resolve(dest)));
+      out.on('finish', () => out.close(() => {
+        try { fs.renameSync(part, dest); } catch (e) { return reject(e); }
+        if (onProgress) onProgress(100, received, total);
+        resolve(dest);
+      }));
       out.on('error', reject);
       res.on('error', reject);
     });
+    activeDownloadRequest = req;
+    req.on('close', () => { if (activeDownloadRequest === req) activeDownloadRequest = null; });
     req.on('error', reject);
     req.setTimeout(120000, () => req.destroy(new Error('下载超时')));
   });
@@ -1127,6 +1257,9 @@ ipcMain.handle('mods:list-installed', () => {
         : item.installPath && fs.existsSync(item.installPath)
     )),
     enabled: item.enabled !== false,
+    size: (Array.isArray(item.installedFiles) ? item.installedFiles : []).reduce((total, file) => {
+      try { return total + (fs.existsSync(file) ? fs.statSync(file).size : 0); } catch (e) { return total; }
+    }, 0),
   })) : [];
   writeJsonFile(MODS_MANIFEST_FILE, list);
   return list;
@@ -1143,7 +1276,8 @@ ipcMain.handle('mods:download', async (event, payload) => {
     fs.mkdirSync(workspace, { recursive: true });
 
     const ext = String(mod.fileName || '').toLowerCase().match(/\.(rpf|zip|7z)$/)?.[1] || 'zip';
-    const archive = path.join(downloads, `${mod.id || Date.now()}-${Date.now()}.${ext}`);
+    const versionPart = String(mod.version || '1.0.0').replace(/[^a-zA-Z0-9._-]+/g, '_');
+    const archive = path.join(downloads, `${mod.id || Date.now()}-${versionPart}.${ext}`);
     await downloadToFile(String(mod.url), archive, String(payload.token || ''), (percent, received, total) => {
       if (!event.sender.isDestroyed()) event.sender.send('mods:download-progress', { id: mod.id, percent, received, total });
     });
@@ -1185,7 +1319,7 @@ ipcMain.handle('mods:download', async (event, payload) => {
   }
 });
 
-ipcMain.handle('mods:install', (event, id) => {
+ipcMain.handle('mods:install', (event, id, options = {}) => {
   try {
     const cfg = modsConfig();
     const modsDir = ensureFiveMModsDir(cfg.fivemPath);
@@ -1197,7 +1331,14 @@ ipcMain.handle('mods:install', (event, id) => {
 
     if (record.installed && Array.isArray(record.installedFiles) && record.installedFiles.length > 0
         && record.installedFiles.every((file) => fs.existsSync(file))) {
-      return { success: false, error: '该模组已经安装' };
+      if (!options.force) return { success: false, error: '该模组已经安装' };
+      const backup = createModBackup(id);
+      if (!backup.success) return backup;
+      for (const file of record.installedFiles) {
+        try { if (file && fs.existsSync(file)) fs.rmSync(file, { recursive: true, force: true }); } catch (e) {}
+      }
+      record.installed = false;
+      record.installedFiles = [];
     }
 
     // 直接把 .rpf 放到 mods 根目录，和参考图一致。
@@ -1205,6 +1346,7 @@ ipcMain.handle('mods:install', (event, id) => {
     const stat = fs.statSync(source);
     const installedFiles = [];
     const rpfFiles = [];
+    const conflicts = [];
 
     const collectRpf = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1221,6 +1363,7 @@ ipcMain.handle('mods:install', (event, id) => {
       for (const rpf of rpfFiles) {
         let target = path.join(modsDir, path.basename(rpf));
         if (fs.existsSync(target)) {
+          conflicts.push(path.basename(target));
           const stem = path.basename(rpf, path.extname(rpf));
           target = path.join(modsDir, stem + '-' + (record.id || Date.now()) + '.rpf');
         }
@@ -1240,7 +1383,7 @@ ipcMain.handle('mods:install', (event, id) => {
     record.installed = true;
     record.enabled = true;
     writeJsonFile(MODS_MANIFEST_FILE, list);
-    return { success: true, installPath: modsDir, installedFiles };
+    return { success: true, installPath: modsDir, installedFiles, conflicts };
   } catch (e) {
     return { success: false, error: e.message || '安装失败' };
   }
@@ -1330,6 +1473,58 @@ ipcMain.handle('mods:uninstall', (event, id) => {
     return { success: false, error: e.message || '卸载失败' };
   }
 });
+
+ipcMain.handle('mods:backup', (event, id) => {
+  try { return createModBackup(id); } catch (e) { return { success: false, error: e.message || '备份失败' }; }
+});
+
+ipcMain.handle('mods:list-backups', (event, id) => {
+  try { return { success: true, backups: listModBackups(id) }; } catch (e) { return { success: false, error: e.message || '读取备份失败' }; }
+});
+
+ipcMain.handle('mods:restore-backup', (event, id) => {
+  try { return restoreModBackup(id); } catch (e) { return { success: false, error: e.message || '恢复失败' }; }
+});
+
+ipcMain.handle('app:diagnostics', () => {
+  let crash = '';
+  try { crash = fs.existsSync(crashLogFile) ? fs.readFileSync(crashLogFile, 'utf8').slice(-20000) : ''; } catch (e) {}
+  return {
+    appVersion: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    arch: process.arch,
+    userData: app.getPath('userData'),
+    crashLog: crash,
+    mods: modsConfig(),
+  };
+});
+
+ipcMain.handle('mods:cancel-download', () => {
+  try {
+    if (activeDownloadRequest) {
+      activeDownloadRequest.destroy(new Error('用户取消下载'));
+      activeDownloadRequest = null;
+      return { success: true };
+    }
+  } catch (e) {}
+  return { success: false, error: '当前没有正在下载的任务' };
+});
+
+ipcMain.handle('mods:is-fivem-running', () => new Promise((resolve) => {
+  try {
+    const { execFile } = require('child_process');
+    execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 4000 }, (error, stdout) => {
+      if (error) return resolve({ running: false });
+      const text = String(stdout || '').toLowerCase();
+      resolve({ running: text.includes('fivem.exe') || text.includes('fivem_gtaprocess.exe') });
+    });
+  } catch (e) {
+    resolve({ running: false });
+  }
+}));
 
 ipcMain.handle('mods:open-folder', (event, target) => {
   const value = String(target || '');

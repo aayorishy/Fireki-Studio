@@ -41,9 +41,9 @@ import { ProfileModal } from './components/profile/ProfileModal';
 import { LoginModal } from './components/auth/LoginModal';
 import { useLanguage } from './i18n/LanguageContext';
 import { useAuth } from './auth/AuthContext';
-import { getApiBase } from './config';
+import { getApiBase, APP_VERSION } from './config';
 
-const CURRENT_APP_VERSION = '1.0.0';
+const CURRENT_APP_VERSION = APP_VERSION;
 
 function isVersionNewer(remote: string, current: string): boolean {
   const a = String(remote || '').replace(/^v+/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -1047,7 +1047,7 @@ export function App() {
       {activeView === 'home' ? (
         <ToolboxHome
           isAuthenticated={isAuthenticated}
-          version="1.0.0"
+          version="{APP_VERSION}"
           totalLogs={logs.length}
           totalCharacters={totalCharacters}
           onOpenLogs={() => setActiveView('logs')}

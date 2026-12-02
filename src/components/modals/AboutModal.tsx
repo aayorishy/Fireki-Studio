@@ -38,6 +38,30 @@ export const AboutModal: React.FC<AboutModalProps> = ({
     }
   };
 
+  const exportDiagnostics = async () => {
+    const electronAPI = (window as any).electronAPI;
+    if (!electronAPI?.getDiagnostics) return;
+    try {
+      const data = await electronAPI.getDiagnostics();
+      const content = JSON.stringify(data, null, 2);
+      if (electronAPI?.saveFileDialog) {
+        await electronAPI.saveFileDialog({
+          defaultName: 'fireki-diagnostics.json',
+          content,
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+      } else {
+        const blob = new Blob([content], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'fireki-diagnostics.json';
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (e) {}
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 select-none font-sans">
       <div className="bg-zinc-900 border border-zinc-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
@@ -70,7 +94,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               <div className="flex items-center gap-2">
                 <h3 className="font-bold text-zinc-100 text-sm">Fireki Studio</h3>
                 <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 font-mono text-[10px] font-bold border border-purple-500/30">
-                  v1.0.0
+                  v1.1.0
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">{t('about_subtitle')}</p>
@@ -154,6 +178,9 @@ export const AboutModal: React.FC<AboutModalProps> = ({
             <span className="text-right">基于 Altay 的 GTAW Log Studio</span>
           </div>
         </div>
+        <button onClick={exportDiagnostics} className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-800 px-3 py-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200">
+          导出诊断信息
+        </button>
       </div>
     </div>
   );

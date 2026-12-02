@@ -11,7 +11,7 @@ import {
   Laptop
 } from 'lucide-react';
 import { useLanguage } from '../../i18n/LanguageContext';
-import { LS_RP_GITHUB_ISSUES_URL } from '../../config';
+import { LS_RP_GITHUB_ISSUES_URL, APP_VERSION } from '../../config';
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -31,7 +31,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   // Otomatik Sistem Bilgileri
-  const appVersion = '1.0.0';
+  const appVersion = APP_VERSION;
   const osInfo = typeof window !== 'undefined' ? `${navigator.platform || 'Windows'} (${navigator.language})` : 'Windows';
   const isElectron = typeof window !== 'undefined' && !!(window as any).electronAPI?.isElectron;
   const envInfo = isElectron ? 'Electron 应用' : 'Web / 预览';

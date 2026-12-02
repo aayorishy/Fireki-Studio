@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { getApiBase, setApiBase as persistApiBase } from '../config';
+import { getApiBase, setApiBase as persistApiBase, APP_VERSION } from '../config';
 
 export interface AuthUser {
   id: string;
@@ -196,12 +196,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               'Content-Type': 'application/json',
               Accept: 'application/json',
             },
-            body: JSON.stringify({ version: '1.0.0' }),
+            body: JSON.stringify({ version: APP_VERSION }),
           },
           10000
         );
         if (res.status === 401 || res.status === 403) {
           clearStoredAuth();
+        }
+        let deviceId = '';
+        try {
+          deviceId = localStorage.getItem('fireki-device-id') || '';
+          if (!deviceId) {
+            deviceId = (crypto as any)?.randomUUID?.() || ('device-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+            localStorage.setItem('fireki-device-id', deviceId);
+          }
+        } catch (e) {}
+        if (deviceId) {
+          const ua = navigator.userAgent || '';
+          const platform = /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'macOS' : /Linux/i.test(ua) ? 'Linux' : '未知系统';
+          const body = new URLSearchParams({
+            action: 'heartbeat',
+            device_id: deviceId,
+            device_name: platform + ' · Fireki Studio',
+            platform: ua.slice(0, 120),
+            app_version: APP_VERSION,
+          });
+          fetch(apiBase + '/app/api/devices.php', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: body.toString(),
+          }).catch(() => {});
         }
       } catch (e) {
         // 静默失败

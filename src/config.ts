@@ -1,6 +1,8 @@
 /**
  * Fireki Studio 站点配置
  */
+export const APP_VERSION = '1.1.0';
+
 export const SITE_URL = 'https://studio.ayko.cn';
 export const LS_RP_FORUM_URL = 'https://forum.ls-rp.cn';
 export const LS_RP_UCP_URL = 'https://ucp.ls-rp.cn';

@@ -23,9 +23,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   modsDetectFiveM: () => ipcRenderer.invoke('mods:detect-fivem'),
   modsListInstalled: () => ipcRenderer.invoke('mods:list-installed'),
   modsDownload: (payload) => ipcRenderer.invoke('mods:download', payload),
-  modsInstall: (id) => ipcRenderer.invoke('mods:install', id),
+  modsInstall: (id, options) => ipcRenderer.invoke('mods:install', id, options),
   modsSetEnabled: (id, enabled) => ipcRenderer.invoke('mods:set-enabled', id, enabled),
   modsUninstall: (id) => ipcRenderer.invoke('mods:uninstall', id),
+  modsBackup: (id) => ipcRenderer.invoke('mods:backup', id),
+  modsListBackups: (id) => ipcRenderer.invoke('mods:list-backups', id),
+  modsRestoreBackup: (id) => ipcRenderer.invoke('mods:restore-backup', id),
+  modsCancelDownload: () => ipcRenderer.invoke('mods:cancel-download'),
+  modsIsFiveMRunning: () => ipcRenderer.invoke('mods:is-fivem-running'),
+  getDiagnostics: () => ipcRenderer.invoke('app:diagnostics'),
   modsOpenFolder: (target) => ipcRenderer.invoke('mods:open-folder', target),
   onModsDownloadProgress: (callback) => {
     const handler = (_event, data) => callback(data);
