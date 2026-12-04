@@ -104,29 +104,6 @@ release/
 └─ vite.config.ts
 ```
 
-## 本地数据
-
-应用数据默认保存在：
-
-```text
-%APPDATA%\Fireki Studio
-```
-
-本地日志与备份默认位于：
-
-```text
-%LOCALAPPDATA%\Fireki-Log-Studio
-```
-
-聊天内容不会离开本机。
-
-## 品牌
-
-- 产品名：**Fireki Studio**
-- 主色：Lime `#A3E635`
-- 字体：系统中文字体优先
-- 图标与字标见 `docs/brand/`
-
 ## 致谢
 
 - 原作者：**Altay**
